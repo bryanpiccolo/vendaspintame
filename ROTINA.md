@@ -7,7 +7,7 @@ Todo dia, com a venda fechada até ontem:
    rascunhos e ocultos + banco do Controle de Precificação). Rascunhos e ocultos vão em `rascunhos`: só aparecem na aba
    Estoque (filtro Rascunhos), sem previsão nem compra; as demais abas usam só os ativos.
 3. Estoque do Bling por depósito: `scripts/bling_estoque.mjs` (`--lotes`, listProducts com id, `--ids`, getStockBalance).
-4. Vendas novas do Mercado Livre: `scripts/ml_vendas.mjs` (`--consulta`, `--novos`, getSalesOrder dos novos, merge).
+4. Vendas novas do Mercado Livre: `scripts/ml_vendas.mjs` (`--consulta` imprime uma chamada por loja do ML no Bling, hoje duas: 206280473 e 206047200; `--novos` com as respostas das duas, getSalesOrder dos novos, merge).
    Vendas novas da Amazon: o mesmo com `CANAL=amazon` (histórico em scratchpad/amz/amazon_vendas.json; arquivo `.dados/amazon_vendas.json`, dataset `amazon_vendas` do painel do Claude).
    Nada de dados pessoais dos compradores.
 5. **Alerta de transferência para o escritório (todo dia):**
