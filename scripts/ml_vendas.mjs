@@ -13,11 +13,17 @@
 //   node scripts/ml_vendas.mjs <anterior.json|-> <pasta-dos-pedidos> <saída.json>
 //       <pasta-dos-pedidos>: respostas do getSalesOrder (uma por arquivo). Junta com o anterior e grava a saída.
 //       Respostas do listSalesOrders (com o campo total) na mesma pasta completam o valor dos pedidos já guardados.
+//   CANAL=amazon na frente de qualquer modo: o mesmo para a loja da Amazon (idLoja 206282180)
 //   node scripts/ml_vendas.mjs --artefato <ml_vendas.json> <saída.json>   (arquivo do dataset "ml_vendas" do painel do Claude)
 import { readFileSync, readdirSync, writeFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
 
 export const LOJA_ML = 206280473;
+export const LOJA_AMAZON = 206282180;
+// CANAL=amazon: o mesmo fluxo para a loja da Amazon no Bling (arquivo amazon_vendas.json)
+const AMZ = process.env.CANAL === 'amazon';
+const LOJA = AMZ ? LOJA_AMAZON : LOJA_ML;
+const NOME = AMZ ? 'da Amazon' : 'do Mercado Livre';
 const CANCELADO = 12;
 const DIAS_GUARDA = 400;
 const TZ = 'America/Sao_Paulo';
@@ -45,13 +51,13 @@ const anterior = (arq) => { if (!arq || arq === '-' || !existsSync(arq)) return 
 
 const modo = process.argv[2];
 if (modo === '--consulta') {
-  console.log(JSON.stringify({ idLoja: LOJA_ML, dataInicial: addDias(hoje(), -10), dataFinal: hoje(), fields: ['id', 'data', 'situacao', 'loja'], limite: 100 }));
+  console.log(JSON.stringify({ idLoja: LOJA, dataInicial: addDias(hoje(), -10), dataFinal: hoje(), fields: ['id', 'data', 'situacao', 'loja'], limite: 100 }));
   process.exit(0);
 }
 if (modo === '--artefato') { const t = readFileSync(process.argv[3], 'utf8'); JSON.parse(t); writeFileSync(process.argv[4], JSON.stringify([{ j: t }])); console.log('ok'); process.exit(0); }
 if (modo === '--novos') {
   const ja = new Set(anterior(process.argv[3]).map((p) => String(p.id)));
-  const ids = [...new Set(lePasta(process.argv[4]).filter((o) => (o.loja && o.loja.id) === LOJA_ML && (o.situacao && o.situacao.id) !== CANCELADO && !ja.has(String(o.id))).map((o) => o.id))];
+  const ids = [...new Set(lePasta(process.argv[4]).filter((o) => (o.loja && o.loja.id) === LOJA && (o.situacao && o.situacao.id) !== CANCELADO && !ja.has(String(o.id))).map((o) => o.id))];
   console.log(JSON.stringify(ids));
   process.exit(0);
 }
@@ -62,7 +68,7 @@ const porId = new Map(anterior(arqAnt).map((p) => [String(p.id), p]));
 let novos = 0;
 const listas = [];
 for (const o of lePasta(pasta)) {
-  if ((o.loja && o.loja.id) !== LOJA_ML) continue;
+  if ((o.loja && o.loja.id) !== LOJA) continue;
   // resposta do listSalesOrders (sem itens): só serve para completar o valor do pedido (total) dos que já estão guardados
   if (!Array.isArray(o.itens)) { listas.push(o); continue; }
   if (!porId.has(String(o.id))) novos++;
@@ -74,5 +80,5 @@ const corte = addDias(hoje(), -DIAS_GUARDA);
 const vistos = new Set();
 const pedidos = [...porId.values()].filter((p) => p.data >= corte && p.situacao !== CANCELADO).sort((a, b) => (a.data < b.data ? -1 : a.data > b.data ? 1 : a.id - b.id))
   .filter((p) => { if (!p.numeroLoja) return true; if (vistos.has(p.numeroLoja)) return false; vistos.add(p.numeroLoja); return true; });
-writeFileSync(saida, JSON.stringify({ gerado_em: new Date().toISOString(), loja: LOJA_ML, ate: addDias(hoje(), -1), desde: pedidos.length ? pedidos[0].data : null, pedidos }));
-console.log(`ok: ${pedidos.length} pedidos do Mercado Livre (${novos} novos), de ${pedidos.length ? pedidos[0].data : '-'} a ${pedidos.length ? pedidos[pedidos.length - 1].data : '-'}`);
+writeFileSync(saida, JSON.stringify({ gerado_em: new Date().toISOString(), loja: LOJA, ate: addDias(hoje(), -1), desde: pedidos.length ? pedidos[0].data : null, pedidos }));
+console.log(`ok: ${pedidos.length} pedidos ${NOME} (${novos} novos), de ${pedidos.length ? pedidos[0].data : '-'} a ${pedidos.length ? pedidos[pedidos.length - 1].data : '-'}`);
