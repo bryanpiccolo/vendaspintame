@@ -347,15 +347,24 @@ window.dash = (() => {
     if (x == null) return null;
     if (typeof x === 'string') {
       try { return findTable(JSON.parse(x)); } catch (e) {
-        const i = x.indexOf('{"query"'), j = x.lastIndexOf('}');
-        if (i >= 0 && j > i) { try { return findTable(JSON.parse(x.slice(i, j + 1))); } catch (e2) { return null; } }
+        const j = x.lastIndexOf('}');
+        for (const marca of ['{"data"', '{"query"', '{"errors"']) {
+          const i = x.indexOf(marca);
+          if (i >= 0 && j > i) { try { return findTable(JSON.parse(x.slice(i, j + 1))); } catch (e2) { /* tenta a próxima */ } }
+        }
         return null;
       }
     }
     if (Array.isArray(x)) { for (const v of x) { const t = findTable(v && typeof v === 'object' && 'text' in v ? v.text : v); if (t) return t; } return null; }
     if (typeof x === 'object') {
+      if (Array.isArray(x.errors) && x.errors.length && !x.data) throw new Error('Shopify: ' + x.errors.map((e) => e.message || e).join('; ').slice(0, 300));
+      if (x.shopifyqlQuery) {
+        const s = x.shopifyqlQuery;
+        if (s.parseErrors && s.parseErrors.length) throw new Error('ShopifyQL: ' + JSON.stringify(s.parseErrors).slice(0, 300));
+        return s.tableData || null;
+      }
       if (Array.isArray(x.rows) && Array.isArray(x.columns)) return x;
-      for (const k of ['content', 'result', 'structuredContent', 'text']) { if (k in x) { const t = findTable(x[k]); if (t) return t; } }
+      for (const k of ['data', 'content', 'result', 'structuredContent', 'text']) { if (k in x) { const t = findTable(x[k]); if (t) return t; } }
     }
     return null;
   };
@@ -369,10 +378,10 @@ window.dash = (() => {
     const names = t.columns.map((c) => c.name);
     const types = t.columns.map((c) => c.dataType);
     const num = (v) => (v === '' || v == null ? null : Number(v));
-    const rows = t.rows.map((r) => Object.fromEntries(names.map((n, i) => [n, (types[i] === 'MONEY' || types[i] === 'INTEGER' || types[i] === 'NUMBER' || types[i] === 'PERCENT') ? num(r[i]) : r[i]])));
+    const rows = t.rows.map((r) => Object.fromEntries(names.map((n, i) => [n, (types[i] === 'MONEY' || types[i] === 'INTEGER' || types[i] === 'NUMBER' || types[i] === 'PERCENT') ? num(Array.isArray(r) ? r[i] : r[n]) : (Array.isArray(r) ? r[i] : r[n])])));
     return { columns: names, rows };
   };
-  const desc = 'Resposta do ShopifyQL (colunas + linhas em listas) virada em tabela, com valores e peças como números.';
+  const desc = 'Resposta do ShopifyQL (via GraphQL do Shopify, shopifyqlQuery) virada em tabela, com valores e peças como números.';
   for (const id of ['mensal', 'ano_passado', 'ontem', 'produtos', 'estoque', 'estados', 'estados_ly']) dash.loader(id, { description: desc, fn: load });
 })();
 
