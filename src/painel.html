@@ -357,7 +357,7 @@ window.dash = (() => {
     }
     if (Array.isArray(x)) { for (const v of x) { const t = findTable(v && typeof v === 'object' && 'text' in v ? v.text : v); if (t) return t; } return null; }
     if (typeof x === 'object') {
-      if (Array.isArray(x.errors) && x.errors.length && !x.data) throw new Error('Shopify: ' + x.errors.map((e) => e.message || e).join('; ').slice(0, 300));
+      if (Array.isArray(x.errors) && x.errors.length && (!x.data || Object.values(x.data).every((v) => v == null))) throw new Error('Shopify: ' + x.errors.map((e) => e.message || e).join('; ').slice(0, 300));
       if (x.shopifyqlQuery) {
         const s = x.shopifyqlQuery;
         if (s.parseErrors && s.parseErrors.length) throw new Error('ShopifyQL: ' + JSON.stringify(s.parseErrors).slice(0, 300));
@@ -368,7 +368,12 @@ window.dash = (() => {
     }
     return null;
   };
-  const load = ({ answer }) => {
+  const load = async ({ answer, call, args }) => {
+    // o Shopify limita consultas simultâneas: espera e tenta de novo antes de desistir
+    for (let i = 0; i < 4 && /Rate limited|Throttled/i.test(typeof answer === 'string' ? answer : JSON.stringify(answer ?? '')); i++) {
+      await new Promise((r) => setTimeout(r, 2000 * (i + 1)));
+      answer = await call('graphql_query', args);
+    }
     const t = findTable(answer);
     if (!t) {
       const msg = typeof answer === 'string' ? answer.slice(0, 300) : (answer && (answer.error || answer.message)) || 'A resposta do Shopify não trouxe linhas';
