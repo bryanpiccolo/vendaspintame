@@ -15,7 +15,7 @@ Todo dia, com a venda fechada até ontem:
    `node scripts/transferencia_email.mjs .dados <estado_anterior.json> <saída>` com o estado guardado no painel do Claude
    (`alertas/transferencia_ml`). Se `enviar.txt` = `sim`: confira no Gmail (enviados) que o mesmo assunto não foi
    enviado hoje, envie `email.txt` (texto puro) para comercial@pintame.com.br e grave o novo estado.
-6. Segunda-feira: e-mail semanal de ruptura (`scripts/ruptura_email.mjs`, estado em `alertas/ruptura_semanal`).
+6. Segunda-feira: e-mail semanal de ruptura (`scripts/ruptura_email.mjs`, estado em `alertas/ruptura_semanal`), em 3 blocos: Escritório (x vendas do ML), Correios (x vendas do site) e Full ML (sem fonte por enquanto). Precisa de estoque_bling.json, ml_vendas.json e precos.json na pasta.
 7. **Foto do estoque (todo dia, antes dos arquivos do painel):**
    `node scripts/foto_estoque.mjs .dados <fotos_anteriores.json>` com o histórico guardado no painel do Claude
    (`alertas/fotos_estoque`, campo `json`). Grava `fotos` dentro de `estoque_bling.json`, que a Leitura do analista da

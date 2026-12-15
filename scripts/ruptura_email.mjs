@@ -1,9 +1,10 @@
-// E-mail semanal de ruptura: peças (produto e tamanho) sem estoque e peças que acabam nas próximas 2 semanas,
-// pela mesma previsão da aba Estoque (src/previsao.js), destacando o que entrou na lista desde o envio anterior.
+// E-mail semanal de ruptura em 3 blocos (Escritório/ML, Correios/site, Full ML): em cada um, peças sem estoque e
+// peças que acabam nas próximas 2 semanas no ritmo de venda do canal que aquele estoque abastece.
 //
 // Uso:
 //   node scripts/ruptura_email.mjs --consultas            consultas (ShopifyQL) necessárias, em JSON {nome: consulta}
 //   node scripts/ruptura_email.mjs <pasta .dados> <estado_anterior.json|-> <pasta de saída>
+//     <pasta .dados>: consultas do painel + estoque_bling.json (com depósitos), ml_vendas.json e precos.json
 //     gera na pasta de saída: assunto.txt, email.html, email.txt e estado.json (a guardar para a próxima semana)
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
@@ -46,94 +47,72 @@ const D = {
 };
 if (!D.estoque_bling) console.error('Aviso: sem estoque_bling.json na pasta; o estoque vem do Shopify.');
 if (!D.ativos) console.error('Aviso: sem precos.json na pasta; rascunhos e arquivados entram na lista.');
-const res = Previsao.calcula(D, { prazo: 22, cobertura: 60 });
+// Três blocos, cada estoque contra as vendas do canal que ele abastece:
+// 1. Escritório (Bling, depósito Escritório) x vendas do Mercado Livre: mesma conta do quadro de transferência (Previsao.transferenciaML)
+// 2. Correios (Bling, depósito Log + Floripa) x vendas do site: a previsão da aba Estoque com o saldo só dos Correios
+// 3. Full do Mercado Livre: ainda sem fonte de estoque (o Bling não tem depósito do Full)
 const limite = Previsao.addDias(ref, DIAS_PRE);
-const itens = res.itens.filter((i) => i.share > 0 && !FORA.some((re) => re.test(i.produto) || re.test(i.categoria)));
+const ml = existsSync(path.join(pasta, 'ml_vendas.json')) ? JSON.parse(await readFile(path.join(pasta, 'ml_vendas.json'), 'utf8')) : null;
+if (!D.estoque_bling || !D.estoque_bling.depositos) throw new Error('Falta estoque_bling.json com o saldo por depósito');
+// --- Correios: troca o saldo total pelo saldo dos Correios (coluna 5) antes da previsão
+const DC = { ...D, estoque_bling: { ...D.estoque_bling, itens: D.estoque_bling.itens.map((x) => { const y = x.slice(); if (y[5] != null) y[3] = y[5]; return y; }) } };
+const resC = Previsao.calcula(DC, { prazo: 22, cobertura: 60 });
+const itC = resC.itens.filter((i) => i.share > 0 && !FORA.some((re) => re.test(i.produto) || re.test(i.categoria)));
 const chave = (i) => i.produto + ' | ' + i.variante;
-const doDia = (iso, n) => res.dias.filter((d) => d.dia > ref && d.dia <= Previsao.addDias(ref, n)).reduce((a, d) => a + d.valor, 0);
-const loja14 = doDia(ref, DIAS_PRE);
-const sem = itens.filter((i) => i.estoque <= 0).map((i) => ({ ...i, perda14: i.share * loja14 }));
-const pre = itens.filter((i) => i.estoque > 0 && i.ruptura && i.ruptura !== 'agora' && i.ruptura <= limite).map((i) => ({ ...i, perda14: Math.max(0, i.share * loja14 - i.estoque) }));
-
-let ant = null;
-if (anterior !== '-' && existsSync(anterior)) { try { ant = JSON.parse(await readFile(anterior, 'utf8')); } catch { ant = null; } }
-const antSem = new Set((ant && ant.ruptura) || []), antPre = new Set((ant && ant.pre) || []);
-const temAnt = !!(ant && Array.isArray(ant.ruptura));
-for (const i of sem) i.novo = temAnt && !antSem.has(chave(i)), i.veioDaPre = antPre.has(chave(i));
-for (const i of pre) i.novo = temAnt && !antPre.has(chave(i)) && !antSem.has(chave(i));
-const repostos = temAnt ? [...antSem].filter((k) => !sem.some((i) => chave(i) === k)) : [];
-const ordena = (a, b) => (b.novo - a.novo) || (b.vendas_janela - a.vendas_janela) || a.produto.localeCompare(b.produto, 'pt-BR');
-sem.sort(ordena); pre.sort((a, b) => (b.novo - a.novo) || (a.ruptura < b.ruptura ? -1 : a.ruptura > b.ruptura ? 1 : 0) || (b.vendas_janela - a.vendas_janela));
+const corSem = itC.filter((i) => i.estoque <= 0);
+const corPre = itC.filter((i) => i.estoque > 0 && i.ruptura && i.ruptura !== 'agora' && i.ruptura <= limite);
+corSem.sort((a, b) => (b.vendas_janela - a.vendas_janela) || a.produto.localeCompare(b.produto, 'pt-BR'));
+corPre.sort((a, b) => (a.ruptura < b.ruptura ? -1 : a.ruptura > b.ruptura ? 1 : 0) || (b.vendas_janela - a.vendas_janela));
+// --- Escritório: peças do Mercado Livre que venderam nos últimos 28 dias (ou entraram no sortimento do ML)
+const resT = Previsao.calcula(D, { prazo: 22, cobertura: 60 });
+const TM = ml ? Previsao.transferenciaML({ ...D, ml_vendas: ml }, resT, { dias: 30, reserva: 30 }) : null;
+const rowsML = TM ? TM.rows.filter((r) => r.esc != null && (r.v > 0 || r.novoML)) : [];
+const escSem = rowsML.filter((r) => r.esc <= 0);
+const escPre = rowsML.filter((r) => r.esc > 0 && r.diasEsc != null && r.diasEsc <= DIAS_PRE).map((r) => ({ ...r, ruptura: Previsao.addDias(ref, Math.max(1, Math.floor(r.diasEsc))) }));
+const nomeML = (n) => n.replace(/\s*(Tam\.?|Tamanho)\s*:\s*/gi, ' - tam ').replace(/Cor( Ribana)?\s*:\s*/gi, '').replace(/;/g, ' ').replace(/\s+/g, ' ').trim();
+escSem.sort((a, b) => b.v - a.v || nomeML(a.nome).localeCompare(nomeML(b.nome), 'pt-BR'));
+escPre.sort((a, b) => a.diasEsc - b.diasEsc);
 
 // ---------- texto ----------
 const br = (iso) => iso.slice(8, 10) + '/' + iso.slice(5, 7);
 const n0 = (v) => new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 0 }).format(v);
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-const nome = (i) => i.produto.replace(/ Infantil para Colorir| para Colorir|\s*\+\s*0?6 canetinhas/gi, '').replace(/\s+/g, ' ').trim();
+const nome = (i) => i.produto.replace(/ Infantil para Colorir| para Colorir| Infantil|\s*\+\s*(\d+\s*)?canetinhas/gi, '').replace(/\s+/g, ' ').trim();
 const tam = (i) => (i.tamanho && i.tamanho !== 'Único' ? i.tamanho : (i.variante !== 'Default Title' ? i.variante : 'Único'));
-const sku = (i) => (i.skus || []).join(', ');
-const novosSem = sem.filter((i) => i.novo).length, novosPre = pre.filter((i) => i.novo).length;
-const janela = `${Previsao.REGRAS.mesesBase} últimos meses fechados + mês atual`;
-const assunto = `Ruptura de estoque - semana de ${br(ref)} - ${sem.length} sem estoque, ${pre.length} acabam em 2 semanas` + (temAnt ? ` (${novosSem + novosPre} novos)` : '');
-
-const H = [];
-const th = (t, d) => `<th style="text-align:${d ? 'right' : 'left'};padding:6px 8px;border-bottom:2px solid #ccc;font-size:12px;color:#555">${t}</th>`;
-const td = (t, d, novo) => `<td style="text-align:${d ? 'right' : 'left'};padding:5px 8px;border-bottom:1px solid #eee;font-size:13px${novo ? ';background:#fff4d6' : ''}">${t}</td>`;
-H.push(`<div style="font-family:Arial,Helvetica,sans-serif;color:#222;max-width:760px">`);
-H.push(`<p>Bom dia!</p><p>Peças do site em ruptura e em pré-ruptura, com a venda fechada até ${br(ref)}. ${temAnt ? `As linhas em <b style="background:#fff4d6">amarelo</b> são novas: não estavam na lista do envio anterior (${br(ant.referencia)}).` : 'Este é o primeiro envio: a partir do próximo, os itens novos da semana aparecem destacados.'}</p>`);
-H.push(`<h2 style="font-size:17px;margin:22px 0 6px">1. Sem estoque (${sem.length}${temAnt ? `, ${novosSem} novos` : ''})</h2>`);
-H.push(`<p style="font-size:12px;color:#555;margin:0 0 8px">Peças com venda recente e estoque zerado. "Venda perdida em 2 semanas" é a previsão de venda que não acontece se não houver reposição.</p>`);
-if (sem.length) {
-  H.push(`<table style="border-collapse:collapse;width:100%"><tr>${th('Produto')}${th('Tamanho')}${th('SKU')}${th('Vendidas (janela)', 1)}${th('Venda perdida em 2 semanas', 1)}${th('')}</tr>`);
-  for (const i of sem) H.push(`<tr>${td(esc(nome(i)), 0, i.novo)}${td(esc(tam(i)), 0, i.novo)}${td(esc(sku(i)), 0, i.novo)}${td(n0(i.vendas_janela), 1, i.novo)}${td(n0(i.perda14), 1, i.novo)}${td(i.novo ? '<b>NOVO</b>' + (i.veioDaPre ? ' (estava em pré-ruptura)' : '') : '', 0, i.novo)}</tr>`);
-  H.push(`</table>`);
-} else H.push(`<p>Nenhuma peça com venda está sem estoque.</p>`);
-H.push(`<h2 style="font-size:17px;margin:26px 0 6px">2. Pré-ruptura: acabam até ${br(limite)} (${pre.length}${temAnt ? `, ${novosPre} novos` : ''})</h2>`);
-H.push(`<p style="font-size:12px;color:#555;margin:0 0 8px">Peças com estoque que, no ritmo previsto, acabam nas próximas 2 semanas. Ordenadas pela data em que acabam.</p>`);
-if (pre.length) {
-  H.push(`<table style="border-collapse:collapse;width:100%"><tr>${th('Produto')}${th('Tamanho')}${th('SKU')}${th('Estoque', 1)}${th('Acaba em', 1)}${th('Venda prevista em 2 semanas', 1)}${th('')}</tr>`);
-  for (const i of pre) H.push(`<tr>${td(esc(nome(i)), 0, i.novo)}${td(esc(tam(i)), 0, i.novo)}${td(esc(sku(i)), 0, i.novo)}${td(n0(i.estoque), 1, i.novo)}${td(br(i.ruptura), 1, i.novo)}${td(n0(i.share * loja14), 1, i.novo)}${td(i.novo ? '<b>NOVO</b>' : '', 0, i.novo)}</tr>`);
-  H.push(`</table>`);
-} else H.push(`<p>Nenhuma peça deve acabar nas próximas 2 semanas.</p>`);
-if (temAnt) H.push(`<p style="margin-top:18px">${repostos.length ? `<b>Saíram da lista de sem estoque desde o envio anterior (${repostos.length}):</b> ${esc(repostos.map((k) => k.replace(/ Infantil para Colorir| para Colorir|\s*\+\s*0?6 canetinhas/gi, '')).join('; '))}.` : 'Nenhuma peça saiu da lista de sem estoque desde o envio anterior.'}</p>`);
-H.push(`<p style="font-size:11px;color:#777;margin-top:22px">Mesma previsão da aba Estoque do painel: participação de cada peça nas vendas dos ${janela}, sobre a previsão de vendas da loja dia a dia. Os kits com 6 e com 12 canetinhas contam como a mesma peça. Ficam fora os mesmos produtos que a aba Estoque tira do risco de ruptura (Copa do Mundo e Futebol, camisetas adulto e com bolso, kits de canetinhas, scrunchie, calças, estojos e lancheiras, mochilas, bermudas e shorts, casacos e moletons) e embalagens. ${D.estoque_bling ? 'Estoque físico do Bling, vendas do site.' : 'Só vendas do site.'}</p></div>`);
-
-// Texto simples e sem acento, no mesmo formato do Calendário e do alerta de prazos: é o que chega no comercial@.
 const ascii = (x) => String(x ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^\x20-\x7E\n]/g, '').replace(/ +/g, ' ').trim();
-const marca46 = (i) => (/^0?[46]$/.test(String(i.tamanho || '').trim()) ? '[04/06] ' : '');
-const linhaSem = (i, k) => `${k}. ${marca46(i)}${i.novo ? '[NOVO] ' : ''}${nome(i)} - tam ${tam(i)}${i.novo && i.veioDaPre ? ' (estava em pre-ruptura)' : ''}`;
-const linhaPre = (i, k) => `${k}. ${marca46(i)}${i.novo ? '[NOVO] ' : ''}${nome(i)} - tam ${tam(i)} - restam ${n0(i.estoque)} - acaba por volta de ${br(i.ruptura)}`;
-const T = [];
-T.push('Bom dia!', '');
-T.push(`Ruptura de estoque do site - venda fechada ate ${br(ref)}.`);
-T.push(temAnt ? `[NOVO] = nao estava na lista do envio anterior (${br(ant.referencia)}).` : 'Primeiro envio: a partir do proximo, os itens novos da semana aparecem marcados com [NOVO].');
-T.push('', 'RESUMO', `- Sem estoque: ${sem.length}${temAnt ? ` (${novosSem} novos)` : ''}`, `- Acabam ate ${br(limite)}: ${pre.length}${temAnt ? ` (${novosPre} novos)` : ''}`);
-// Tamanhos 04 e 06 (os que mais vendem) em destaque
-const t46 = (i) => /^0?[46]$/.test(String(i.tamanho || '').trim());
-const sem46 = sem.filter(t46), pre46 = pre.filter(t46);
-T.push(`- Nos tamanhos 04 e 06: ${sem46.length} sem estoque e ${pre46.length} acabando`);
-T.push('', `>>> DESTAQUE: TAMANHOS 04 E 06 (os que mais vendem) - ${sem46.length + pre46.length} pecas <<<`);
-if (sem46.length + pre46.length) {
-  sem46.forEach((i) => T.push(`- SEM ESTOQUE: ${i.novo ? '[NOVO] ' : ''}${nome(i)} - tam ${tam(i)}`));
-  pre46.forEach((i) => T.push(`- ACABA POR VOLTA DE ${br(i.ruptura)}: ${i.novo ? '[NOVO] ' : ''}${nome(i)} - tam ${tam(i)} - restam ${n0(i.estoque)}`));
-} else T.push('Nenhuma peca nos tamanhos 04 e 06 sem estoque ou acabando nas proximas 2 semanas.');
-if (temAnt) T.push(`- Repostos desde o envio anterior: ${repostos.length}`);
-if (temAnt && novosSem + novosPre) {
-  T.push('', 'NOVOS NA LISTA DESTA SEMANA');
-  sem.filter((i) => i.novo).forEach((i) => T.push(`- Sem estoque: ${marca46(i)}${nome(i)} - tam ${tam(i)}${i.veioDaPre ? ' (estava em pre-ruptura)' : ''}`));
-  pre.filter((i) => i.novo).forEach((i) => T.push(`- Pre-ruptura: ${marca46(i)}${nome(i)} - tam ${tam(i)} - restam ${n0(i.estoque)} - acaba por volta de ${br(i.ruptura)}`));
-}
-T.push('', `SEM ESTOQUE (${sem.length}) - do que mais vende para o que menos vende`);
-if (sem.length) sem.forEach((i, k) => T.push(linhaSem(i, k + 1))); else T.push('Nenhuma peca com venda esta sem estoque.');
-T.push('', `PRE-RUPTURA - ACABAM ATE ${br(limite)} (${pre.length}) - do que acaba primeiro para o que acaba depois`);
-if (pre.length) pre.forEach((i, k) => T.push(linhaPre(i, k + 1))); else T.push('Nenhuma peca deve acabar nas proximas 2 semanas.');
-if (temAnt) { T.push('', `REPOSTOS - SAIRAM DA LISTA DE SEM ESTOQUE (${repostos.length})`); if (repostos.length) for (const k of repostos) T.push('- ' + k.replace(/ Infantil para Colorir| para Colorir|\s*\+\s*0?6 canetinhas/gi, '').replace(/ \| Default Title$/, '').replace(' | ', ' - tam ')); else T.push('Nenhum.'); }
-T.push('', 'Como funciona - Sem estoque = peca que vende e esta com estoque zerado ' + (D.estoque_bling ? 'no Bling (estoque fisico; as vendas sao as do site)' : 'no site') + '. Pre-ruptura = peca que, no ritmo de venda atual, acaba nas proximas 2 semanas (a data e uma estimativa, pela mesma previsao da aba Estoque do painel). [04/06] = tamanhos 04 e 06, os que mais vendem. Kits com 6 e 12 canetinhas contam como a mesma peca. So produtos ativos no site. Ficam fora Copa do Mundo e Futebol, camisetas adulto e com bolso, kits de canetinhas, scrunchie, calcas, estojos e lancheiras, mochilas, bermudas e shorts, casacos e moletons e embalagens.');
-const assuntoTxt = ascii(`Ruptura de estoque - semana ${br(ref)} - ${sem.length} sem estoque, ${pre.length} acabam em 2 semanas - ${sem.filter(t46).length + pre.filter(t46).length} nos tam 04 e 06` + (temAnt ? ` - ${novosSem + novosPre} novos` : ''));
+const lido = new Date(D.estoque_bling.gerado_em).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 
+const blocos = [
+  { titulo: 'ESTOQUE ESCRITORIO (abastece o Mercado Livre)', base: 'vendas do Mercado Livre',
+    sem: escSem.map((r) => `${nomeML(r.nome)} - Correios: ${n0(r.cor)}`),
+    pre: escPre.map((r) => `${nomeML(r.nome)} - restam ${n0(r.esc)} - acaba por volta de ${br(r.ruptura)} - Correios: ${n0(r.cor)}`),
+    vazio: ml ? null : 'Sem o arquivo de vendas do Mercado Livre nesta semana.' },
+  { titulo: 'ESTOQUE CORREIOS (abastece o site)', base: 'vendas do site',
+    sem: corSem.map((i) => `${nome(i)} - tam ${tam(i)}`),
+    pre: corPre.map((i) => `${nome(i)} - tam ${tam(i)} - restam ${n0(i.estoque)} - acaba por volta de ${br(i.ruptura)}`) },
+  { titulo: 'FULL MERCADO LIVRE', sem: [], pre: [], vazio: 'Ainda sem o estoque do Full: o Bling nao tem deposito do Full. Entra aqui quando tivermos essa informacao.' },
+];
+
+const T = ['Bom dia!', '', `Ruptura de estoque - estoque do Bling lido em ${lido}, vendas ate ${br(ref)}.`, `Sem estoque = zerado e com venda. Pre-ruptura = acaba ate ${br(limite)} no ritmo de venda atual.`];
+const H = [`<div style="font-family:Arial,Helvetica,sans-serif;color:#222;max-width:760px">`, `<p>Bom dia!</p>`, `<p>Ruptura de estoque - estoque do Bling lido em ${esc(lido)}, vendas até ${br(ref)}.<br>Sem estoque = zerado e com venda. Pré-ruptura = acaba até ${br(limite)} no ritmo de venda atual.</p>`];
+blocos.forEach((b, n) => {
+  T.push('', '==============================', `${n + 1}. ${b.titulo}`, '==============================');
+  H.push(`<h2 style="font-size:17px;margin:24px 0 6px">${n + 1}. ${esc(b.titulo)}</h2>`);
+  if (b.vazio) { T.push(b.vazio); H.push(`<p>${esc(b.vazio)}</p>`); return; }
+  T.push('', `SEM ESTOQUE (${b.sem.length})`); H.push(`<p><b>Sem estoque (${b.sem.length})</b></p><ul>`);
+  if (b.sem.length) b.sem.forEach((l) => { T.push('- ' + l); H.push(`<li>${esc(l)}</li>`); }); else { T.push('Nenhuma.'); H.push('<li>Nenhuma.</li>'); }
+  T.push('', `PRE-RUPTURA - ACABAM ATE ${br(limite)} (${b.pre.length})`); H.push(`</ul><p><b>Pré-ruptura - acabam até ${br(limite)} (${b.pre.length})</b></p><ul>`);
+  if (b.pre.length) b.pre.forEach((l) => { T.push('- ' + l); H.push(`<li>${esc(l)}</li>`); }); else { T.push('Nenhuma.'); H.push('<li>Nenhuma.</li>'); }
+  H.push('</ul>');
+});
+const nota = 'Como funciona - Escritorio: pecas do Mercado Livre (venderam no ML nos ultimos 28 dias), estoque do deposito Escritorio contra o ritmo de venda do ML; ao lado, quanto tem nos Correios para transferir. Correios: estoque do deposito Correios (Log + Floripa) contra a previsao de venda do site da aba Estoque do painel; so produtos ativos no site, sem Copa do Mundo e Futebol, camisetas adulto e com bolso, kits de canetinhas, scrunchie, calcas, estojos e lancheiras, mochilas, bermudas e shorts, casacos e moletons e embalagens.';
+T.push('', nota); H.push(`<p style="font-size:11px;color:#777;margin-top:22px">${esc(nota)}</p></div>`);
+const sem = corSem, pre = corPre;
+const assuntoTxt = ascii(`Ruptura de estoque - semana ${br(ref)} - Escritorio: ${escSem.length} sem estoque, ${escPre.length} acabando - Correios: ${corSem.length} sem estoque, ${corPre.length} acabando`);
+const novosSem = 0, novosPre = 0, repostos = [];
 await mkdir(saida, { recursive: true });
 await writeFile(path.join(saida, 'assunto.txt'), assuntoTxt);
 await writeFile(path.join(saida, 'email.html'), H.join('\n'));
 await writeFile(path.join(saida, 'email.txt'), T.map(ascii).join('\n'));
-await writeFile(path.join(saida, 'estado.json'), JSON.stringify({ referencia: ref, ruptura: sem.map(chave), pre: pre.map(chave) }));
-console.log(`ok: ${sem.length} sem estoque (${novosSem} novos), ${pre.length} em pré-ruptura (${novosPre} novos), ${repostos.length} repostos`);
+await writeFile(path.join(saida, 'estado.json'), JSON.stringify({ referencia: ref, ruptura: sem.map(chave), pre: pre.map(chave), escritorio: { ruptura: escSem.map((r) => r.k), pre: escPre.map((r) => r.k) } }));
+console.log(`ok: escritorio ${escSem.length} sem estoque e ${escPre.length} em pre-ruptura; correios ${corSem.length} sem estoque e ${corPre.length} em pre-ruptura`);
