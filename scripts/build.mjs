@@ -75,6 +75,7 @@ export function consultas() {
     // vendas do site por origem do pedido (referrer e UTMs): por mês desde o ano passado e o dia de ontem
     origens: `FROM sales SHOW ${M_ORIG} GROUP BY month, ${D_ORIG} SINCE ${Y - 1}-01-01 UNTIL ${ref} ORDER BY month ASC ${L}`,
     origens_ontem: `FROM sales SHOW ${M_ORIG} GROUP BY ${D_ORIG} SINCE ${ref} UNTIL ${ref} ${L}`,
+    origens_carrinho: `FROM sales SHOW ${M_ORIG} WHERE order_landing_page_path CONTAINS '/checkouts/ac/' OR order_landing_page_path CONTAINS '/recover' GROUP BY day, ${D_ORIG} SINCE ${Y - 1}-01-01 UNTIL ${ref} ORDER BY day ASC ${L}`,
     estoque_2023_2024: `FROM inventory SHOW ${M_EST} GROUP BY month, ${DIM} SINCE 2023-01-01 UNTIL 2024-12-31 ORDER BY month ASC ${L}`,
   };
   for (let y = 2025; y <= Y; y++) q[`estoque_${y}`] = `FROM inventory SHOW ${M_EST} GROUP BY month, ${DIM} SINCE ${y}-01-01 UNTIL ${y === Y ? ref : y + '-12-31'} ORDER BY month ASC ${L}`;
@@ -162,7 +163,7 @@ async function main() {
     gerado_em: new Date().toISOString(),
     referencia: ref,
     mensal, ano_passado, ontem, estados: R.estados, estados_ly,
-    origens: R.origens.map((r) => ({ ...r, month: String(r.month).slice(0, 7) })), origens_ontem: R.origens_ontem,
+    origens: R.origens.map((r) => ({ ...r, month: String(r.month).slice(0, 7) })), origens_ontem: R.origens_ontem, origens_carrinho: R.origens_carrinho.map((r) => ({ ...r, day: String(r.day).slice(0, 10) })),
     produtos: compacta([...R.produtos_hist, ...R.produtos_rec], P),
     produtos_ontem: compacta(prodOntem, P),
     estoque: compacta(estoques, E),

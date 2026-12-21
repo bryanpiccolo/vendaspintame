@@ -148,9 +148,9 @@ html, body { margin: 0; background: var(--color-bg); color: var(--color-fg); fon
     <div class="pm-kpi"><div class="pm-kpi-label">Margem bruta %</div><div class="pm-kpi-value pm-k dash-skeleton" data-source="canais" data-field="margem_pct">—</div><div class="pm-kpi-delta"><span class="pm-k pm-d" data-source="canais" data-field="var_margem_pct"></span></div><div class="pm-kpi-canais">site <span class="pm-k" data-source="canais" data-field="margem_pct_site">—</span> · ML <span class="pm-k" data-source="canais" data-field="margem_pct_ml">—</span> · Amazon <span class="pm-k" data-source="canais" data-field="margem_pct_amz">—</span></div></div>
   </section>
 
-  <section class="pm-card" id="origens" data-source="origens"><span hidden data-source="origens_ontem"></span>
+  <section class="pm-card" id="origens" data-source="origens"><span hidden data-source="origens_ontem"></span><span hidden data-source="origens_carrinho"></span>
     <div class="pm-card-head"><div><h2>Vendas do site por origem · <span id="origens-periodo"></span></h2>
-    <p class="pm-note">Origem do pedido pelo último clique antes da compra (UTMs e site de onde veio). Remarketing = campanhas com RMKT/remarketing ou públicos quentes (misto quente). Direto = sem origem registrada. Só site; a coluna da direita é a participação no mesmo período do ano anterior (mês ou ano inteiro).</p></div></div>
+    <p class="pm-note">Origem do pedido pelo último clique antes da compra (UTMs e site de onde veio). Meta Ads inclui o remarketing. Carrinho abandonado = pedidos que entraram pelo link de recuperação do carrinho (e-mail do Shopify, WhatsApp ou outra automação). Direto = sem origem registrada. Só site; a coluna da direita é a participação no mesmo período do ano anterior (mês ou ano inteiro).</p></div></div>
     <div class="pm-tablebox"><table class="pm-table" id="tabela-origens"><thead><tr><th class="pm-txt">Origem</th><th>Pedidos</th><th>GMV</th><th>Participação</th><th>Ticket</th><th>Part. ano ant.</th></tr></thead><tbody></tbody></table></div>
   </section>
   <section class="pm-card" id="mes-a-mes">
@@ -317,7 +317,7 @@ window.dash = (() => {
     }
     return [...acc.values()];
   };
-  const fontes = { mensal: () => DADOS.mensal, ano_passado: () => DADOS.ano_passado, ontem: () => DADOS.ontem, estados: () => DADOS.estados, estados_ly: () => DADOS.estados_ly, origens: () => DADOS.origens || [], origens_ontem: () => DADOS.origens_ontem || [], ml_vendas: () => (DADOS.ml_vendas ? [{ j: JSON.stringify(DADOS.ml_vendas) }] : []), amazon_vendas: () => (DADOS.amazon_vendas ? [{ j: JSON.stringify(DADOS.amazon_vendas) }] : []), precificacao: () => (DADOS.precos ? [{ j: JSON.stringify(DADOS.precos) }] : []), estoque_bling: () => (DADOS.estoque_bling ? [{ j: JSON.stringify(DADOS.estoque_bling) }] : []), produtos: () => prod(params.periodo_produtos), estoque: () => est(params.periodo_estoque) };
+  const fontes = { mensal: () => DADOS.mensal, ano_passado: () => DADOS.ano_passado, ontem: () => DADOS.ontem, estados: () => DADOS.estados, estados_ly: () => DADOS.estados_ly, origens: () => DADOS.origens || [], origens_ontem: () => DADOS.origens_ontem || [], origens_carrinho: () => DADOS.origens_carrinho || [], ml_vendas: () => (DADOS.ml_vendas ? [{ j: JSON.stringify(DADOS.ml_vendas) }] : []), amazon_vendas: () => (DADOS.amazon_vendas ? [{ j: JSON.stringify(DADOS.amazon_vendas) }] : []), precificacao: () => (DADOS.precos ? [{ j: JSON.stringify(DADOS.precos) }] : []), estoque_bling: () => (DADOS.estoque_bling ? [{ j: JSON.stringify(DADOS.estoque_bling) }] : []), produtos: () => prod(params.periodo_produtos), estoque: () => est(params.periodo_estoque) };
   const calcs = {}, cache = {}, ouvintes = [];
   const valor = (id) => {
     if (id in cache) return cache[id];
@@ -394,7 +394,7 @@ window.dash = (() => {
     return { columns: names, rows };
   };
   const desc = 'Resposta do ShopifyQL (via GraphQL do Shopify, shopifyqlQuery) virada em tabela, com valores e peças como números.';
-  for (const id of ['mensal', 'ano_passado', 'ontem', 'produtos', 'estoque', 'estados', 'estados_ly', 'origens', 'origens_ontem']) dash.loader(id, { description: desc, fn: load });
+  for (const id of ['mensal', 'ano_passado', 'ontem', 'produtos', 'estoque', 'estados', 'estados_ly', 'origens', 'origens_ontem', 'origens_carrinho']) dash.loader(id, { description: desc, fn: load });
 })();
 
 dash.calc('periodos', {
