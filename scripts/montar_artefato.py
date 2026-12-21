@@ -12,7 +12,7 @@ rep("['mes', 'produtos', 'estados']", "['mes', 'produtos', 'estados', 'estoque',
 aba = open(repo + '/src/aba_estoque.html').read() + open(repo + '/src/aba_compra.html').read() + open(repo + '/src/aba_promocoes.html').read() + open(repo + '/src/aba_precos.html').read()
 fontes = '<span hidden data-source="diario"></span><span hidden data-source="pecas_meses"></span><span hidden data-source="estoque_atual"></span><span hidden data-source="dias_sem_estoque"></span><span hidden data-source="estoque_bling"></span><span hidden data-source="ml_vendas"></span>\n'
 rep('  <p class="pm-foot" id="notas">', aba + fontes + '\n  <p class="pm-foot" id="notas">')
-rep("for (const id of ['mensal', 'ano_passado', 'ontem', 'produtos', 'estoque', 'estados', 'estados_ly'])", "for (const id of ['mensal', 'ano_passado', 'ontem', 'produtos', 'estoque', 'estados_ly', 'diario', 'pecas_meses', 'estoque_atual', 'dias_sem_estoque'])")
+rep("for (const id of ['mensal', 'ano_passado', 'ontem', 'produtos', 'estoque', 'estados', 'estados_ly', 'origens', 'origens_ontem'])", "for (const id of ['mensal', 'ano_passado', 'ontem', 'produtos', 'estoque', 'estados_ly', 'diario', 'pecas_meses', 'estoque_atual', 'dias_sem_estoque', 'origens', 'origens_ontem'])")
 rep("    const gi = dash.data('giro');", "    if (window.estoqueOnData) window.estoqueOnData();\n    const gi = dash.data('giro');")
 cola = open(repo + '/src/estoque_artefato.js').read()
 promo_js = open(repo + '/src/promocoes.js').read()
@@ -25,7 +25,7 @@ for t in [open(repo + '/src/previsao.js').read(), open(repo + '/src/fichas.js').
     s = s.rstrip() + '\n<script>\n' + t + '\n</script>\n'
 # abas Relatórios de promoção e Precificação: scripts em arquivos à parte (files/promocoes.js e files/precos.js),
 # para a página caber no limite de 256 KB
-for nome, t in [('promocoes.js', promo_js), ('precos.js', open(repo + '/src/precos.js').read())]:
+for nome, t in [('promocoes.js', promo_js), ('precos.js', open(repo + '/src/precos.js').read()), ('origens.js', open(repo + '/src/origens.js').read())]:
     assert '</script' not in t
     if terser:
         t = subprocess.run([terser, '--compress', '--mangle', '--ecma', '2020', '--format', 'ascii_only=true'], input=t, capture_output=True, text=True, check=True).stdout

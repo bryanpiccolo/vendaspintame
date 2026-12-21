@@ -60,6 +60,8 @@ export function promoDados(R) {
 
 export const promoJs = (js) => { if (!js.includes('/*PROMO_CFG*/null')) throw new Error('Marcador PROMO_CFG não encontrado'); return js.replace('/*PROMO_CFG*/null', () => JSON.stringify(PROMO)); };
 
+const M_ORIG = 'orders, gross_sales, discounts, shipping_charges';
+const D_ORIG = 'order_referrer_source, order_referrer_name, order_utm_source, order_utm_medium, order_utm_campaign';
 export function consultas() {
   const q = {
     estados: `FROM sales SHOW ${M_VENDAS} GROUP BY month, shipping_region SINCE 2022-01-01 UNTIL ${ref} ORDER BY month ASC ${L}`,
@@ -70,6 +72,9 @@ export function consultas() {
     estoque_ontem: `FROM inventory SHOW ${M_EST} GROUP BY ${DIM}, product_variant_sku SINCE ${ref} UNTIL ${ref} ORDER BY inventory_units_sold DESC ${L}`,
     // dias sem estoque de cada variante nos meses da janela da previsão (2 meses fechados + o atual)
     dias_sem_estoque: `FROM inventory SHOW days_out_of_stock GROUP BY month, product_title, product_variant_title SINCE ${inicioJanela} UNTIL ${ref} ORDER BY month ASC ${L}`,
+    // vendas do site por origem do pedido (referrer e UTMs): por mês desde o ano passado e o dia de ontem
+    origens: `FROM sales SHOW ${M_ORIG} GROUP BY month, ${D_ORIG} SINCE ${Y - 1}-01-01 UNTIL ${ref} ORDER BY month ASC ${L}`,
+    origens_ontem: `FROM sales SHOW ${M_ORIG} GROUP BY ${D_ORIG} SINCE ${ref} UNTIL ${ref} ${L}`,
     estoque_2023_2024: `FROM inventory SHOW ${M_EST} GROUP BY month, ${DIM} SINCE 2023-01-01 UNTIL 2024-12-31 ORDER BY month ASC ${L}`,
   };
   for (let y = 2025; y <= Y; y++) q[`estoque_${y}`] = `FROM inventory SHOW ${M_EST} GROUP BY month, ${DIM} SINCE ${y}-01-01 UNTIL ${y === Y ? ref : y + '-12-31'} ORDER BY month ASC ${L}`;
@@ -157,6 +162,7 @@ async function main() {
     gerado_em: new Date().toISOString(),
     referencia: ref,
     mensal, ano_passado, ontem, estados: R.estados, estados_ly,
+    origens: R.origens.map((r) => ({ ...r, month: String(r.month).slice(0, 7) })), origens_ontem: R.origens_ontem,
     produtos: compacta([...R.produtos_hist, ...R.produtos_rec], P),
     produtos_ontem: compacta(prodOntem, P),
     estoque: compacta(estoques, E),
@@ -183,7 +189,7 @@ async function main() {
   if (/<\/script/i.test(d3)) throw new Error('d3 contém </script>');
   if (!tpl.includes('/*DADOS*/null')) throw new Error('Marcador de dados não encontrado no modelo');
   const prev = await readFile(path.join(root, 'src', 'previsao.js'), 'utf8');
-  const estJs = [await readFile(path.join(root, 'src', 'fichas.js'), 'utf8'), await readFile(path.join(root, 'src', 'estoque.js'), 'utf8'), await readFile(path.join(root, 'src', 'compra.js'), 'utf8'), await readFile(path.join(root, 'src', 'historico.js'), 'utf8'), await readFile(path.join(root, 'src', 'analise.js'), 'utf8'), promoJs(await readFile(path.join(root, 'src', 'promocoes.js'), 'utf8')), 'if (window.PromoAba && typeof DADOS !== "undefined" && DADOS && DADOS.promo) PromoAba.define(DADOS.promo);', await readFile(path.join(root, 'src', 'precos.js'), 'utf8'), 'if (window.PrecosAba && typeof DADOS !== "undefined" && DADOS && DADOS.precos) PrecosAba.define(DADOS.precos);', await readFile(path.join(root, 'src', 'recolher.js'), 'utf8')].join('\n');
+  const estJs = [await readFile(path.join(root, 'src', 'fichas.js'), 'utf8'), await readFile(path.join(root, 'src', 'estoque.js'), 'utf8'), await readFile(path.join(root, 'src', 'compra.js'), 'utf8'), await readFile(path.join(root, 'src', 'historico.js'), 'utf8'), await readFile(path.join(root, 'src', 'analise.js'), 'utf8'), promoJs(await readFile(path.join(root, 'src', 'promocoes.js'), 'utf8')), 'if (window.PromoAba && typeof DADOS !== "undefined" && DADOS && DADOS.promo) PromoAba.define(DADOS.promo);', await readFile(path.join(root, 'src', 'precos.js'), 'utf8'), 'if (window.PrecosAba && typeof DADOS !== "undefined" && DADOS && DADOS.precos) PrecosAba.define(DADOS.precos);', await readFile(path.join(root, 'src', 'recolher.js'), 'utf8'), await readFile(path.join(root, 'src', 'origens.js'), 'utf8')].join('\n');
   const abaEst = (await readFile(path.join(root, 'src', 'aba_estoque.html'), 'utf8')) + (await readFile(path.join(root, 'src', 'aba_compra.html'), 'utf8')) + (await readFile(path.join(root, 'src', 'aba_promocoes.html'), 'utf8')) + (await readFile(path.join(root, 'src', 'aba_precos.html'), 'utf8'));
   for (const [n, t] of [['previsao.js', prev], ['estoque.js', estJs]]) if (/<\/script/i.test(t)) throw new Error(n + ' contém </script>');
   for (const m of ['/*PREVISAO*/', '/*ESTOQUE*/', '<!--ABA_ESTOQUE-->']) if (!tpl.includes(m)) throw new Error('Marcador ' + m + ' não encontrado no modelo');
