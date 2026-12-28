@@ -80,15 +80,17 @@ const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').
 const nome = (i) => i.produto.replace(/ Infantil para Colorir| para Colorir| Infantil|\s*\+\s*(\d+\s*)?canetinhas/gi, '').replace(/\s+/g, ' ').trim();
 const tam = (i) => (i.tamanho && i.tamanho !== 'Único' ? i.tamanho : (i.variante !== 'Default Title' ? i.variante : 'Único'));
 const ascii = (x) => String(x ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^\x20-\x7E\n]/g, '').replace(/ +/g, ' ').trim();
+// lista "sem estoque" em ordem alfabética (produto e depois tamanho, 02 antes de 10)
+const ordena = (xs) => xs.slice().sort((a, b) => a.localeCompare(b, 'pt-BR', { sensitivity: 'base', numeric: true }));
 const lido = new Date(D.estoque_bling.gerado_em).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 
 const blocos = [
   { titulo: 'ESTOQUE ESCRITORIO (abastece o Mercado Livre)', base: 'vendas do Mercado Livre',
-    sem: escSem.map((r) => `${nomeML(r.nome)} - Correios: ${n0(r.cor)}`),
+    sem: ordena(escSem.map((r) => `${nomeML(r.nome)} - Correios: ${n0(r.cor)}`)),
     pre: escPre.map((r) => `${nomeML(r.nome)} - restam ${n0(r.esc)} - acaba por volta de ${br(r.ruptura)} - Correios: ${n0(r.cor)}`),
     vazio: ml ? null : 'Sem o arquivo de vendas do Mercado Livre nesta semana.' },
   { titulo: 'ESTOQUE CORREIOS (abastece o site)', base: 'vendas do site',
-    sem: corSem.map((i) => `${nome(i)} - tam ${tam(i)}`),
+    sem: ordena(corSem.map((i) => `${nome(i)} - tam ${tam(i)}`)),
     pre: corPre.map((i) => `${nome(i)} - tam ${tam(i)} - restam ${n0(i.estoque)} - acaba por volta de ${br(i.ruptura)}`) },
   { titulo: 'FULL MERCADO LIVRE', sem: [], pre: [], vazio: 'Ainda sem o estoque do Full: o Bling nao tem deposito do Full. Entra aqui quando tivermos essa informacao.' },
 ];
