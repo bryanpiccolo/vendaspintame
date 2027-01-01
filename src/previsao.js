@@ -126,12 +126,14 @@
     };
     const relacoes = new Map();
     const prev = new Map(), variacoes = new Map();
+    // mês anterior: a previsão, ou o valor real quando ele já fechou (referência no último dia do mês)
+    const antes = (k) => (prev.has(k) ? prev.get(k) : x(k));
     const horizonteFim = addMes(mesRef, 6);
     for (let m = addMes(ultFechado, 1); m <= horizonteFim; m = addMes(m, 1)) {
       let v;
       if (m < jan) { const vr = variacao(m); v = x(addMes(m, -12)) * (1 + vr); }
-      else if (m === jan) { v = Math.max(prev.get(addMes(jan, -1)) * relJan, x(addMes(jan, -12))); }
-      else { const rs = relMes(m); relacoes.set(m, rs); const f = rs.length ? rs.reduce((a, b) => a + b.r, 0) / rs.length : 1; v = prev.get(addMes(m, -1)) * f; }
+      else if (m === jan) { v = Math.max(antes(addMes(jan, -1)) * relJan, x(addMes(jan, -12))); }
+      else { const rs = relMes(m); relacoes.set(m, rs); const f = rs.length ? rs.reduce((a, b) => a + b.r, 0) / rs.length : 1; v = antes(addMes(m, -1)) * f; }
       prev.set(m, v);
       const ly = x(addMes(m, -12)); variacoes.set(m, ly > 0 ? v / ly - 1 : null);
     }
